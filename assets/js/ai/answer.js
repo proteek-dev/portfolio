@@ -53,13 +53,6 @@
     return lines.join('\n').trim();
   }
 
-  // A line ending in ":" introduces what follows, so it can't be the whole answer
-  const introOnly = text => !text.includes('\n') && text.trim().endsWith(':');
-
-  // Whole sentences or lines up to max characters, opening on the sentence that mentions the
-  // most words from the question (the earliest, on a tie), so the answer starts on the point.
-  // Between runs that open equally well, keep the one that mentions the most overall. Never
-  // start on a line ending in ":" without the list after it, and never end on a heading or label.
   // Sentences and lines, each with the whitespace before it, so joining them gives text back
   function split(text) {
     const pieces = [];
@@ -73,36 +66,65 @@
     return pieces;
   }
 
-  function trimToSentences(R, text, max, question = '') {
+  // A sentence opening on one of these leans on the sentence before it: "...changed that."
+  const REFERS_BACK = /^(?:[-*•]\s+)?(that|this|it|also|then|these|so)\b/i;
+
+  // Sections whose chunks open on a topic sentence. Elsewhere a chunk can open on a label
+  // ("Context and my role.") or partway through a list, so its first sentence isn't the point.
+  const LEAD_SECTIONS = new Set(['Opinions', 'How I work, and how I learn']);
+
+  // Whole sentences or lines up to max characters, in their original order. With lead, the first
+  // sentence always comes first. The rest of the room goes to the sentences that mention the
+  // most words from the question (the earliest, on a tie), then to the remaining ones in order.
+  // A sentence that refers back brings the one before it, and a line ending in ":" brings the
+  // line after it. Never ends on a heading or label.
+  function trimToSentences(R, text, max, question = '', lead = false) {
     text = text.trim();
+    if (lead && text.length <= max) return tidyEnd(text) || text;
     const pieces = split(text);
 
     const wanted = new Set(R.terms(question));
     // Words inside a link's URL don't count: "Maternal-Health" in a GitHub link isn't an answer
     const hitsIn = t => new Set(R.terms(t.replace(/\]\([^)]*\)/g, ']')).filter(w => wanted.has(w))).size;
-    let best = '', bestHits = -1, bestLead = -1;
-    for (let s = 0; s < pieces.length; s++) {
-      let out = '', n = 0;
-      for (const p of pieces.slice(s)) {
-        if ((out + p).trim().length > max) break;
-        out += p;
-        n++;
+
+    const chosen = new Set();
+    const length = set => [...set].sort((a, b) => a - b).map(i => pieces[i]).join('').trim().length;
+    // Piece i with everything it needs, or null when that doesn't fit
+    function tryAdd(i) {
+      const add = new Set(chosen);
+      const need = [i];
+      while (need.length) {
+        const j = need.pop();
+        if (add.has(j)) continue;
+        add.add(j);
+        if (j > 0 && REFERS_BACK.test(pieces[j].trim())) need.push(j - 1);
+        if (j + 1 < pieces.length && pieces[j].trim().endsWith(':')) need.push(j + 1);
       }
-      // A run cut short by max ends on its last full sentence, and not inside a quotation.
-      // Only ".", "!" or "?" before a space counts, so "medium.com" in a link isn't an ending.
-      if (s + n < pieces.length) {
-        if ((out.match(/"/g) || []).length % 2) out = out.slice(0, out.lastIndexOf('"'));
-        const ends = [...out.matchAll(/[.!?](?=\s|$)/g)];
-        if (ends.length) out = out.slice(0, ends[ends.length - 1].index + 1);
-      }
-      out = tidyEnd(out);
-      if (!out || introOnly(out)) continue;
-      const hits = hitsIn(out), lead = hitsIn(pieces[s]);
-      if (lead > bestLead || (lead === bestLead && hits > bestHits)) { best = out; bestHits = hits; bestLead = lead; }
+      if (length(add) > max) return false;
+      add.forEach(j => chosen.add(j));
+      return true;
     }
-    // A run that starts on a list item reads as a stray bullet once the rest of the list is gone
-    best = best.trim().replace(/^[-*•]\s+/, '');
-    return best || text.slice(0, max).replace(/\s+\S*$/, '') + '…';
+
+    if (lead && !/^([-*•]|\d+\.)\s/.test(pieces[0].trim()) && !tryAdd(0)) {
+      return text.slice(0, max).replace(/\s+\S*$/, '') + '…';
+    }
+    const byHits = pieces.map((p, i) => [i, hitsIn(p)]).filter(([, h]) => h > 0)
+      .sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+    for (const [i] of byHits) tryAdd(i);
+    // Fill on from the first chosen piece, closing gaps, so the answer reads as one passage
+    const first = chosen.size ? Math.min(...chosen) : 0;
+    for (let i = first; i < pieces.length; i++) if (!chosen.has(i) && !tryAdd(i)) break;
+    if (!chosen.size) return text.slice(0, max).replace(/\s+\S*$/, '') + '…';
+
+    // Pieces that weren't next to each other in the chunk are joined with a space, or a line
+    // break when the later one started on its own line
+    const order = [...chosen].sort((a, b) => a - b);
+    let out = '';
+    order.forEach((i, n) => {
+      const p = pieces[i];
+      out += n === 0 || order[n - 1] === i - 1 ? p : (/^\s*\n/.test(p) ? p : ' ' + p.trimStart());
+    });
+    return tidyEnd(out) || out.trim();
   }
 
   // "City of Gold Coast · Data Analyst · Jun 2025 to now" -> "City of Gold Coast"
@@ -110,15 +132,17 @@
 
   function create({ P, KB, AskEngine, AIRetrieve: R, AIJobs: J = null }) {
     const EMAIL = (KB && KB.contact.email) || P.email;
-    const trim = (text, max, question) => trimToSentences(R, text, max, question);
+    const trim = (text, max, question, lead) => trimToSentences(R, text, max, question, lead);
 
     // An answer under SHORT_ANSWER gets the sentences after it in its section (the chunk and any
     // other chunks split from the same heading), up to MAX_ANSWER. When it ends the section, the
     // sentences before it instead: a one-line chunk is often the tail of a longer section.
-    function lengthen(top, text) {
+    // In a lead section the whole section is picked from again, so the answer keeps its opening.
+    function lengthen(top, text, question) {
       if (text.length >= SHORT_ANSWER) return text;
       const path = top.path.join(' › ');
       const section = KB.chunks.filter(c => c.path.join(' › ') === path).map(c => c.text.trim()).join('\n\n');
+      if (LEAD_SECTIONS.has(top.path[0])) return trim(section, MAX_ANSWER, question, true);
       let at = section.indexOf(text);
       if (at < 0) return text;
       const bullet = section.slice(0, at).match(/[-*•]\s+$/);
@@ -137,14 +161,14 @@
 
     // The top chunk, carried on into the chunks after a short section overview
     function chunkAnswer(top, question) {
-      let text = trim(top.text, MAX_ANSWER, question);
+      let text = trim(top.text, MAX_ANSWER, question, LEAD_SECTIONS.has(top.path[0]));
       if (top.path.length === 1) {
         for (const c of KB.chunks.slice(KB.chunks.indexOf(top) + 1)) {
           if (c.path[0] !== top.path[0] || text.length > MAX_ANSWER / 2) break;
           text = trim(text + '\n\n' + c.text, MAX_ANSWER);
         }
       }
-      return lengthen(top, text);
+      return lengthen(top, text, question);
     }
 
     // Projects, roles and sections by name, so "How does SEQ Transit AI work?" isn't general

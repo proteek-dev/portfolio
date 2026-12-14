@@ -312,21 +312,59 @@
     if (synth && synth.onvoiceschanged !== undefined) synth.onvoiceschanged = pickVoice;
     pickVoice();
 
+    // Speech never holds up the page: speak() returns at once, and a new question or the mic
+    // stops it. Text goes out one sentence-sized utterance at a time, since Chrome can drop the
+    // end event of a long one. If an end event never comes, each utterance gives up after its
+    // expected length plus SPEECH_GRACE_MS, so the speaking state always clears.
+    const SPEECH_GRACE_MS = 2000;
+    const WORDS_PER_SECOND = 2.5;
+    const UTTERANCE_CHARS = 200;
+    let speechRun = 0;
+    let speechTimer = 0;
+
+    function utterances(text) {
+      const out = [];
+      for (const s of text.match(/[^.!?]+(?:[.!?]+|$)/g) || []) {
+        const t = s.trim();
+        if (!t) continue;
+        if (out.length && (out[out.length - 1] + ' ' + t).length <= UTTERANCE_CHARS) out[out.length - 1] += ' ' + t;
+        else out.push(t);
+      }
+      return out;
+    }
+
+    function stopSpeaking() {
+      speechRun++;
+      clearTimeout(speechTimer);
+      if (!synth) return;
+      synth.cancel();
+      if (orb.classList.contains('speaking')) setOrbState('');
+    }
+
     function speak(text) {
-      return new Promise(resolve => {
-        if (!synth) { resolve(); return; }
-        synth.cancel();
-        const utt = new SpeechSynthesisUtterance(text);
+      stopSpeaking();
+      if (!synth) return;
+      const run = speechRun;
+      const parts = utterances(text);
+      const next = i => {
+        clearTimeout(speechTimer);
+        if (run !== speechRun) return;
+        if (i >= parts.length) { setOrbState(''); return; }
+        const utt = new SpeechSynthesisUtterance(parts[i]);
         if (preferredVoice) utt.voice = preferredVoice;
         utt.rate   = 1.0;
         utt.pitch  = 1.0;
         utt.volume = 1.0;
-        setOrbState('speaking');
-        const done = () => { setOrbState(''); resolve(); };
+        let ended = false;
+        const done = () => { if (!ended) { ended = true; next(i + 1); } };
         utt.onend   = done;
         utt.onerror = done;
+        const words = parts[i].split(/\s+/).length;
+        speechTimer = setTimeout(done, words / WORDS_PER_SECOND / utt.rate * 1000 + SPEECH_GRACE_MS);
         synth.speak(utt);
-      });
+      };
+      setOrbState('speaking');
+      next(0);
     }
 
     /* ── STT ─────────────────────────────────────────────────── */
@@ -382,7 +420,7 @@
       if (isListening) {
         recognition.stop();
       } else {
-        synth?.cancel();
+        stopSpeaking();
         recognition.start();
       }
     });
@@ -470,6 +508,7 @@
     async function handleSend() {
       const text = sentText();
       if (!text || busy) return;
+      stopSpeaking();
       busy = true;
       userHasSent = true;
       chatInput.value = '';
@@ -497,10 +536,10 @@
         }
       }
       if (memory) memory.record(text, reply, kind);
-      // Only the finished answer is spoken, never the stream
-      await speak(spoken(reply.text));
-
       busy = false;
+      // Only the finished answer is spoken, never the stream. Not awaited: the next question
+      // can come straight away and stops it.
+      speak(spoken(reply.text));
     }
 
     sendBtn.addEventListener('click', handleSend);
