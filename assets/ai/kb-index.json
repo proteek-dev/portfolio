@@ -1,0 +1,1082 @@
+{
+  "version": 1,
+  "builtAt": "2026-10-18T12:50:33+05:30",
+  "chunks": [
+    {
+      "id": "seq-transit-ai",
+      "title": "SEQ Transit AI",
+      "path": [
+        "SEQ Transit AI"
+      ],
+      "text": "Personal project, started in late June 2026, written up in August 2026. [Code](https://github.com/proteek-dev/Transit-AI) · [Write-up](https://proteeksanyal.medium.com/should-i-leave-now-building-a-weather-app-for-my-commute-a85a3ef9b6ab)",
+      "kind": "kb",
+      "hash": "dd1f5674eb4e3d29"
+    },
+    {
+      "id": "seq-transit-ai-context-and-my-role",
+      "title": "SEQ Transit AI: Context and my role",
+      "path": [
+        "SEQ Transit AI",
+        "Context and my role"
+      ],
+      "text": "I built this on my own, end to end: data collection, infrastructure, modelling and the product. I commute between the Gold Coast and Brisbane, and it started because I got tired of standing at a platform that said \"arriving now\" for eleven minutes.\n\nThe idea is a weather app for your commute. Journey planners are good at what exists and bad at what's actually going to happen. A weather app gives you the chance of rain so you know to take an umbrella. I wanted the same for transport: \"Your bus is running 10 minutes late. Leave by 8:47 and you'll reach Broadbeach by 9:23.\" It doesn't compete with Google Maps on finding routes. It adds a confidence signal to a route that already exists.",
+      "kind": "kb",
+      "hash": "ede7932bc3c5b2ff"
+    },
+    {
+      "id": "seq-transit-ai-the-problem",
+      "title": "SEQ Transit AI: The problem",
+      "path": [
+        "SEQ Transit AI",
+        "The problem"
+      ],
+      "text": "TransLink publishes monthly on-time performance by mode (at the time, train 93.2%, bus 89.7%, tram 95.8%), but no stop-level or trip-level delay history. The average hides which routes, times of day and stops drag the number down. That data doesn't exist publicly, so the only way to get it was to record it myself, starting as early as possible, because every day not collected is history I can't get back.",
+      "kind": "kb",
+      "hash": "787249328c658b6b"
+    },
+    {
+      "id": "seq-transit-ai-tools-and-why-i-chose-them",
+      "title": "SEQ Transit AI: Tools, and why I chose them",
+      "path": [
+        "SEQ Transit AI",
+        "Tools, and why I chose them"
+      ],
+      "text": "Pipeline: TransLink GTFS-Realtime and static feeds → an archiver on EC2, running as a systemd service every 5 minutes → S3, partitioned by date → feature pipeline and XGBoost training on my own machine → model files back to S3 → the live app.",
+      "kind": "kb",
+      "hash": "d421854c330a1564"
+    },
+    {
+      "id": "seq-transit-ai-tools-and-why-i-chose-them-2",
+      "title": "SEQ Transit AI: Tools, and why I chose them",
+      "path": [
+        "SEQ Transit AI",
+        "Tools, and why I chose them"
+      ],
+      "text": "- A small EC2 instance (t4g.small) only archives. Training happens locally against the full dataset. That kept costs to a few dollars a month and let me change the model without touching the thing collecting data around the clock.\n- XGBoost regressor predicting delay in minutes, with categorical support for stops and routes.\n- Front end: I first planned React, Vite and Tailwind with a separate API, then switched to Streamlit, which got the app deployed in a single session with map stop pickers, real route shapes, multi-leg transfers and the confidence layer. That first phase worked, but the app ran out of memory on the Streamlit server once deployed, so I moved it to AWS: a FastAPI back end with a Leaflet map, served through CloudFront.",
+      "kind": "kb",
+      "hash": "9f2ac92c41e2814b"
+    },
+    {
+      "id": "seq-transit-ai-decisions-and-trade-offs",
+      "title": "SEQ Transit AI: Decisions and trade-offs",
+      "path": [
+        "SEQ Transit AI",
+        "Decisions and trade-offs"
+      ],
+      "text": "- Build the sensor first. The archiver polls every 5 minutes, including the tram endpoints the combined feed leaves out. That gave me 156 million rows across 46 days.\n- Never let a degraded prediction look confident. XGBoost handles a stop or route it hasn't seen without an error. It quietly returns a worse number. So when an input is unfamiliar, the app keeps the prediction but forces the confidence label to Low. A flagged low-confidence prediction is better than a clean-looking number that's wrong.\n- Separate collection from training, so experiments never put the archive at risk.\n- Ferry is excluded on purpose.",
+      "kind": "kb",
+      "hash": "5b461444f4f63550"
+    },
+    {
+      "id": "seq-transit-ai-what-went-wrong-and-how-i-fixed-it",
+      "title": "SEQ Transit AI: What went wrong and how I fixed it",
+      "path": [
+        "SEQ Transit AI",
+        "What went wrong and how I fixed it"
+      ],
+      "text": "- A laptop isn't infrastructure. The first collector ran on my Mac and silently stopped whenever it slept or locked. No crash, no alert, just gaps. Moving it to an always-on EC2 instance removed that whole class of bug.\n- The same timezone bug, twice. A wrong clock assumption mislabelled dates once in the archiver and again months later in the cloud deployment. Two systems, same root cause.\n- Memory ran out twice, once while collecting and once training on the full dataset. Both were fixed by processing data in smaller chunks that can resume.\n- Schedule data isn't stable. TransLink's route identifiers change format between schedule updates, and trams run on separate real-time feeds. I had to design for both instead of assuming them away.",
+      "kind": "kb",
+      "hash": "5b4aba80a554fef1"
+    },
+    {
+      "id": "seq-transit-ai-findings-and-results",
+      "title": "SEQ Transit AI: Findings and results",
+      "path": [
+        "SEQ Transit AI",
+        "Findings and results"
+      ],
+      "text": "Test MAE of 1.957 minutes against a 2.486-minute naive baseline, a 21.3% improvement. The app takes a From and To stop and returns direct or multi-leg trips across bus, rail and tram, a leave-by time, and a High, Medium or Low confidence label.\n\nThe interesting story in the data is the variance, not the average: some routes and time windows sit well below the headline on-time figure.\n\nI also compared it with Google Maps on the same tram trip. Google showed crowd-reported delays; my model predicted about a minute from historical patterns. Neither was wrong: one is what riders report now, the other what that route has done before at that time and day. Combining the two is what the confidence layer is meant to do.",
+      "kind": "kb",
+      "hash": "58faa333b876295d"
+    },
+    {
+      "id": "seq-transit-ai-what-i-d-do-differently",
+      "title": "SEQ Transit AI: What I'd do differently",
+      "path": [
+        "SEQ Transit AI",
+        "What I'd do differently"
+      ],
+      "text": "Next, in order of impact:\n\n- Improve the confidence layer, choosing the next features by looking at where the model is actually wrong.\n- Blend live delay into the production prediction; that's the next model version.\n- Add historical weather to see whether it explains delay the model currently misses.\n- Tram data is still thin, so tram predictions carry lower confidence until more is collected.",
+      "kind": "kb",
+      "hash": "d4cf3bdd8625d604"
+    },
+    {
+      "id": "automated-scheme-research-tool",
+      "title": "Automated Scheme Research Tool",
+      "path": [
+        "Automated Scheme Research Tool"
+      ],
+      "text": "Personal project, written up in January 2025. [Code](https://github.com/proteek-dev/ASRT) · [Write-up](https://proteeksanyal.medium.com/end-to-end-llm-projects-using-langchain-openai-huggingface-and-faissv-3a00ce01a273)",
+      "kind": "kb",
+      "hash": "2d7a608e0874ab00"
+    },
+    {
+      "id": "automated-scheme-research-tool-context-and-my-role",
+      "title": "Automated Scheme Research Tool: Context and my role",
+      "path": [
+        "Automated Scheme Research Tool",
+        "Context and my role"
+      ],
+      "text": "I built this on my own, end to end: loading, embeddings, retrieval, question answering and the chat interface.",
+      "kind": "kb",
+      "hash": "150586f12385a79c"
+    },
+    {
+      "id": "automated-scheme-research-tool-the-problem",
+      "title": "Automated Scheme Research Tool: The problem",
+      "path": [
+        "Automated Scheme Research Tool",
+        "The problem"
+      ],
+      "text": "Government schemes often go unused because the details are hard to reach. They sit in long PDFs and web articles. Working out the benefits, who is eligible, how to apply and which documents you need means reading all of it, which is slow, easy to get wrong, and out of reach for many of the people the schemes are for.",
+      "kind": "kb",
+      "hash": "f124c4913e61eafa"
+    },
+    {
+      "id": "automated-scheme-research-tool-tools-and-why-i-chose-them",
+      "title": "Automated Scheme Research Tool: Tools, and why I chose them",
+      "path": [
+        "Automated Scheme Research Tool",
+        "Tools, and why I chose them"
+      ],
+      "text": "How it works:\n\n1. You give it scheme URLs, typed in or as an uploaded .txt file.\n2. LangChain's UnstructuredURLLoader pulls the text from web pages and PDFs. It coped with inconsistent page layouts, which was the messiest part.\n3. SentenceTransformers (all-MiniLM-L6-v2) embeds each document. It's light enough for real-time search and accurate enough for this job.\n4. FAISS indexes the embeddings. The index and documents are saved to faiss_store.pkl, so pages already processed aren't indexed again.\n5. A question is embedded the same way, FAISS returns the closest document, and DistilBERT (distilbert-base-cased-distilled-squad) extracts the answer from it.\n6. The Streamlit chat shows the answer, the source URL and a short summary, and keeps the chat history for the session.\n\nThere's an optional OpenAI path, using OpenAI embeddings and a GPT model to answer, for anyone with a paid key.",
+      "kind": "kb",
+      "hash": "6186949bcdd681a3"
+    },
+    {
+      "id": "automated-scheme-research-tool-tools-and-why-i-chose-them-2",
+      "title": "Automated Scheme Research Tool: Tools, and why I chose them",
+      "path": [
+        "Automated Scheme Research Tool",
+        "Tools, and why I chose them"
+      ],
+      "text": "Stack: Python, Streamlit, LangChain, sentence-transformers, transformers, faiss-cpu, BeautifulSoup, OpenAI (optional).",
+      "kind": "kb",
+      "hash": "4802e7fcce46401c"
+    },
+    {
+      "id": "automated-scheme-research-tool-decisions-and-trade-offs",
+      "title": "Automated Scheme Research Tool: Decisions and trade-offs",
+      "path": [
+        "Automated Scheme Research Tool",
+        "Decisions and trade-offs"
+      ],
+      "text": "- Free models first. Hugging Face by default, OpenAI only as an upgrade. A tool that needs a paid API key isn't much use to the organisations that need it most, and it kept running costs at zero.\n- Extract the answer, don't generate it. DistilBERT returns a span of the source text, so the answer can't contain anything the page doesn't say. The cost is shorter answers that can't combine information from several places.\n- One best document per question. Simple and fast, but it misses answers spread across documents.\n- Show the source with every answer. The user can check the original page instead of trusting the tool.\n- Keep the index on disk. Re-running on the same URLs costs nothing.",
+      "kind": "kb",
+      "hash": "c7d93883a39b9e00"
+    },
+    {
+      "id": "automated-scheme-research-tool-what-went-wrong-and-how-i-fixed-it",
+      "title": "Automated Scheme Research Tool: What went wrong and how I fixed it",
+      "path": [
+        "Automated Scheme Research Tool",
+        "What went wrong and how I fixed it"
+      ],
+      "text": "Web pages came in very different shapes, so getting clean text out of them was harder than the modelling. LangChain's document loaders handled most of that.",
+      "kind": "kb",
+      "hash": "ace9a47169ba590d"
+    },
+    {
+      "id": "automated-scheme-research-tool-findings-and-results",
+      "title": "Automated Scheme Research Tool: Findings and results",
+      "path": [
+        "Automated Scheme Research Tool",
+        "Findings and results"
+      ],
+      "text": "A working end-to-end retrieval pipeline that runs entirely on free models. It met every acceptance criterion I set: it runs in the browser, takes URLs typed in or uploaded as a file, processes them with LangChain, builds free embeddings, retrieves with FAISS, answers questions, shows the source URL and a summary, and saves the index locally.\n\nThe same pattern works for internal documents such as policies, procedures and training material.",
+      "kind": "kb",
+      "hash": "f73f50fce78dfae5"
+    },
+    {
+      "id": "automated-scheme-research-tool-what-i-d-do-differently",
+      "title": "Automated Scheme Research Tool: What I'd do differently",
+      "path": [
+        "Automated Scheme Research Tool",
+        "What I'd do differently"
+      ],
+      "text": "Planned next: sort schemes by topic (health, education and so on), use a proper summarisation model instead of the first 200 characters, and let new URLs update the index without rebuilding it.\n\nWhat I'd change in the code itself:\n\n- Split pages into chunks before embedding. Whole pages are embedded now, so a long page is matched on its overall topic rather than the passage that answers the question.\n- Retrieve several passages, not just the single closest one.\n- Replace the pickle file used to save the index. Pickle isn't safe to load from an untrusted source.",
+      "kind": "kb",
+      "hash": "1a3c71ad026cb532"
+    },
+    {
+      "id": "maternal-health-and-early-outbreak-warning",
+      "title": "Maternal Health and Early Outbreak Warning",
+      "path": [
+        "Maternal Health and Early Outbreak Warning"
+      ],
+      "text": "Personal project, open source, written up in October 2025. [Code](https://github.com/proteek-dev/Maternal-Health-Early-Warning) · [Write-up](https://proteeksanyal.medium.com/building-ai-for-maternal-health-early-outbreak-warning-open-source-mvp-b2aaf83bc8e3)",
+      "kind": "kb",
+      "hash": "d77440c7a61e3f7a"
+    },
+    {
+      "id": "maternal-health-and-early-outbreak-warning-context-and-my-role",
+      "title": "Maternal Health and Early Outbreak Warning: Context and my role",
+      "path": [
+        "Maternal Health and Early Outbreak Warning",
+        "Context and my role"
+      ],
+      "text": "I built this on my own after reading the UNCTAD 2021 white paper on AI for Good. I wanted a minimal prototype anyone could run locally, simple enough for one developer, an NGO or a researcher to pick up and extend.",
+      "kind": "kb",
+      "hash": "441ba4fb79f2fb91"
+    },
+    {
+      "id": "maternal-health-and-early-outbreak-warning-the-problem",
+      "title": "Maternal Health and Early Outbreak Warning: The problem",
+      "path": [
+        "Maternal Health and Early Outbreak Warning",
+        "The problem"
+      ],
+      "text": "Maternal complications such as preeclampsia and infectious disease outbreaks are both early-warning problems: caught in time, they save lives. But in many regions clinical staff are stretched thin, data collection is fragmented and infrastructure is limited, so the warning signs get missed.",
+      "kind": "kb",
+      "hash": "b6190b32a9b4eff0"
+    },
+    {
+      "id": "maternal-health-and-early-outbreak-warning-tools-and-why-i-chose-them",
+      "title": "Maternal Health and Early Outbreak Warning: Tools, and why I chose them",
+      "path": [
+        "Maternal Health and Early Outbreak Warning",
+        "Tools, and why I chose them"
+      ],
+      "text": "The app has two parts.\n\n- Maternal risk screen. A health worker enters age, blood pressure, haemoglobin, gestational age and prior history. A logistic regression model (scikit-learn) returns a risk probability and a High or Low label, and the screening is saved.\n- Outbreak early warning. Daily reports of fever, cough and diarrhoea by location, from a form or an uploaded CSV. For each location and day, it compares the count with the rolling average and standard deviation and computes a z-score. A high z-score flags a possible outbreak. The rolling window is adjustable, which sets how sensitive it is.",
+      "kind": "kb",
+      "hash": "ae002e4a09a71d51"
+    },
+    {
+      "id": "maternal-health-and-early-outbreak-warning-tools-and-why-i-chose-them-2",
+      "title": "Maternal Health and Early Outbreak Warning: Tools, and why I chose them",
+      "path": [
+        "Maternal Health and Early Outbreak Warning",
+        "Tools, and why I chose them"
+      ],
+      "text": "A Streamlit app holds four pages: Maternal Risk, Outbreak Dashboard (trend lines and anomaly bars per clinic), Data Upload, and Admin (train the model, generate synthetic data, reset the database). SQLite stores three tables: patients, symptoms and alerts. Alerts are a logging stub for now, with Twilio and SendGrid settings prepared.\n\nStack: Python, scikit-learn, pandas, NumPy, Streamlit, SQLite, Matplotlib.",
+      "kind": "kb",
+      "hash": "965080cf5378c6dc"
+    },
+    {
+      "id": "maternal-health-and-early-outbreak-warning-decisions-and-trade-offs",
+      "title": "Maternal Health and Early Outbreak Warning: Decisions and trade-offs",
+      "path": [
+        "Maternal Health and Early Outbreak Warning",
+        "Decisions and trade-offs"
+      ],
+      "text": "- Logistic regression and z-scores, nothing more sophisticated. In a clinic, a health worker has to be able to see why a case was flagged. Both methods can be explained in a sentence.\n- Lightweight on purpose. It runs on a laptop or low-cost cloud, because that's the infrastructure these settings have.\n- Easy to swap parts. Models and data sources are separate modules, so a better model or real data can replace the defaults.\n- Synthetic data only. I didn't use real patient data for a prototype.\n- Explicit about what it isn't. The README says it's for research and demonstration, not a medical device, not clinically validated, and not for patient care without regulatory approval. Being clear about that boundary mattered more than the model.",
+      "kind": "kb",
+      "hash": "964ef5e5cbb1a5e3"
+    },
+    {
+      "id": "maternal-health-and-early-outbreak-warning-findings-and-results",
+      "title": "Maternal Health and Early Outbreak Warning: Findings and results",
+      "path": [
+        "Maternal Health and Early Outbreak Warning",
+        "Findings and results"
+      ],
+      "text": "A working, documented prototype: both models, the four-page dashboard and the database run end to end on synthetic data. Because the data is synthetic, I don't quote accuracy figures for it.",
+      "kind": "kb",
+      "hash": "7dbdb09ac8d26534"
+    },
+    {
+      "id": "maternal-health-and-early-outbreak-warning-what-i-d-do-differently",
+      "title": "Maternal Health and Early Outbreak Warning: What I'd do differently",
+      "path": [
+        "Maternal Health and Early Outbreak Warning",
+        "What I'd do differently"
+      ],
+      "text": "Before anyone takes this further:\n\n- Encrypt data, hash identifiers and test for bias across groups.\n- Train the risk model on real de-identified data. Possible sources: WHO Global Health Observatory, UNICEF maternal health statistics, Demographic and Health Surveys, local clinic systems.\n- Add SHAP or LIME so each risk score comes with its reasons.\n- Send real alerts by SMS or email.\n- Try stronger outbreak methods such as Prophet or Bayesian models, and compare them with the z-score baseline.\n- Package it with Docker, deploy it, and add an API or mobile app for health workers to enter data.",
+      "kind": "kb",
+      "hash": "67b343dcf5ce1e8e"
+    },
+    {
+      "id": "work-projects-city-of-gold-coast-data-analyst-jun-2025-to-now",
+      "title": "City of Gold Coast · Data Analyst · Jun 2025 to now",
+      "path": [
+        "Work projects",
+        "City of Gold Coast · Data Analyst · Jun 2025 to now"
+      ],
+      "text": "Context and my role. I build dashboards and analysis for council departments, but the job reaches well beyond the dashboard. Building one properly is partly data engineering, so I work closely with the data engineering team on the data and the model underneath. I also work with the data science team on modelling and Python scripts in the Lakehouse. In practice I sit between the departments asking the questions, the data engineering team and the data science team.\n\nThe problem. Departments come with questions their data could answer, but a request is easy to misread. What someone asks for first is often not what they need, and a dashboard built on the wrong reading wastes everyone's time.\n\nHow I work on a dashboard:",
+      "kind": "kb",
+      "hash": "fc3ae48b58b414d4"
+    },
+    {
+      "id": "work-projects-city-of-gold-coast-data-analyst-jun-2025-to-now-2",
+      "title": "City of Gold Coast · Data Analyst · Jun 2025 to now",
+      "path": [
+        "Work projects",
+        "City of Gold Coast · Data Analyst · Jun 2025 to now"
+      ],
+      "text": "1. Go through the data first, to see what exists and what state it's in.\n2. Sit with the data engineering team and agree which semantic model fits. That decision tells me what the dashboard can and can't show.\n3. Meet the client to gather their requirements, and turn them into a prioritised list of questions the dashboard has to answer.\n4. Build a dummy dashboard or a draft analysis first, before the real build.\n5. Run back-and-forth question sessions on the draft until we agree on what it should show.\n6. Build the real thing in Power BI on Fabric, validate and reconcile the numbers against the source systems, and document the definitions and business rules so it still makes sense after I've moved on.",
+      "kind": "kb",
+      "hash": "8e2957b9c8da2493"
+    },
+    {
+      "id": "work-projects-city-of-gold-coast-data-analyst-jun-2025-to-now-3",
+      "title": "City of Gold Coast · Data Analyst · Jun 2025 to now",
+      "path": [
+        "Work projects",
+        "City of Gold Coast · Data Analyst · Jun 2025 to now"
+      ],
+      "text": "Tools, and why I chose them. Power BI with DAX and Power Query for the dashboards, Microsoft Fabric for the Lakehouse, pipelines and semantic models, Python for analysis, automation and Lakehouse scripts, SharePoint, and Power Automate.\n\nSharePoint is the council's shared storage, where files and work in progress are kept. I use Power Automate in my own workflow to automate data pipelines and repetitive steps. That cuts human error, makes the work faster, and means a refresh doesn't depend on a deadline or on a client chasing it.\n\nDecisions and trade-offs.",
+      "kind": "kb",
+      "hash": "284de8e43414df87"
+    },
+    {
+      "id": "work-projects-city-of-gold-coast-data-analyst-jun-2025-to-now-4",
+      "title": "City of Gold Coast · Data Analyst · Jun 2025 to now",
+      "path": [
+        "Work projects",
+        "City of Gold Coast · Data Analyst · Jun 2025 to now"
+      ],
+      "text": "- Agree the semantic model with data engineering before designing anything. The model sets what's possible, so designing first means redesigning later.\n- Show a draft before building. A rough version gets the misunderstandings out early, when they're cheap to fix. It's the most systematic way I've found to get to the right result.\n- Turn requirements into prioritised questions. A dashboard that answers the top questions well beats one that tries to show everything.\n\nWorking with data science. The council holds a lot of data that could support predictions or deeper analysis, depending on what a client needs. That's the direction the data science team is taking, and I work with them on modelling and Python scripts in the Lakehouse. There where my expertise in machine learning and identiying data leaks from previous work experience comes in handy.",
+      "kind": "kb",
+      "hash": "96768cf2a505cb24"
+    },
+    {
+      "id": "work-projects-city-of-gold-coast-data-analyst-jun-2025-to-now-5",
+      "title": "City of Gold Coast · Data Analyst · Jun 2025 to now",
+      "path": [
+        "Work projects",
+        "City of Gold Coast · Data Analyst · Jun 2025 to now"
+      ],
+      "text": "What went wrong and how I fixed it. Requirements that were misread or misunderstood, which is why I now start every piece of work with a draft and a question session. I was given a requirement with a specific scope to deliver. While working and identifying few major blocks in the data, I informed the customer about the issue, as it might take time to deliver. Customer misread the information as there is no data avialable and try to get or fix it. I chipped in to clearify and mentioned that this is work handled by Data Engineering team, and I would be guiding them how i want the data to be as there is nothing on their part which can be done. It it only the delivery issue. Customer agreed on the new timeline, and the solution was delievered.",
+      "kind": "kb",
+      "hash": "1220398ed869bf2a"
+    },
+    {
+      "id": "work-projects-ici-data-engineer-mar-to-may-2025",
+      "title": "ICI · Data Engineer · Mar to May 2025",
+      "path": [
+        "Work projects",
+        "ICI · Data Engineer · Mar to May 2025"
+      ],
+      "text": "Context and my role. ICI runs a media and marketing analytics platform; clients included Flight Centre and ASUS. I was brought in to write R scripts, improve existing dashboards, build pipelines for data management, and make sure the data reaching the dashboards was up to date and correct. It was a short role, about three months.\n\nThe problem. Campaign data arrived from about a dozen marketing channels, each in its own shape, and was being consolidated by hand. That was slow, and errors flowed straight into client reporting.\n\nTools, and why I chose them. R scripts for processing. SQL for transformations, and CSV or API exports from channels such as Google Ads and Meta.\n\nDecisions and trade-offs.",
+      "kind": "kb",
+      "hash": "fdbf5030e84095a8"
+    },
+    {
+      "id": "work-projects-ici-data-engineer-mar-to-may-2025-2",
+      "title": "ICI · Data Engineer · Mar to May 2025",
+      "path": [
+        "Work projects",
+        "ICI · Data Engineer · Mar to May 2025"
+      ],
+      "text": "- Replace manual consolidation with automated collection and processing pipelines.\n- Build validation and quality checks so campaign reporting stayed trustworthy across sources.\n- Map every channel to one shared schema (date, market, campaign, spend, impressions, clicks, conversions) before any dashboard reads it.\n- Check row counts, the latest date loaded and totals against each platform before a refresh, and flag missing days instead of filling them silently.\n\nWhat went wrong and how I fixed it.",
+      "kind": "kb",
+      "hash": "f75167b017819d2e"
+    },
+    {
+      "id": "work-projects-ici-data-engineer-mar-to-may-2025-3",
+      "title": "ICI · Data Engineer · Mar to May 2025",
+      "path": [
+        "Work projects",
+        "ICI · Data Engineer · Mar to May 2025"
+      ],
+      "text": "- A channel changed its export columns and broke a script. I added schema checks that fail loudly, so a change stops the run instead of producing wrong numbers.\n- Totals didn't match between Australian and international markets because of time zones and currencies. I converted both at load, with the rules written down.\n- Re-pulling a date range created duplicate rows. I de-duplicated on campaign, date and channel.\n\nFindings and results. Weekly and monthly performance reporting for Australian and international markets, and the specific insights account teams needed for client conversations.\n\nWhat I'd do differently. Turn the validation checks into automatic alerts, and document the pipelines earlier, since the role was short.",
+      "kind": "kb",
+      "hash": "02e25404cdf4c1b1"
+    },
+    {
+      "id": "work-projects-user-liveness-detection-truuth-ml-engineer-intern-jul-to-oct-2023",
+      "title": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023",
+      "path": [
+        "Work projects",
+        "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+      ],
+      "text": "Context and my role. A part-time ML engineering internship with Truuth, an identity verification and passwordless authentication company in Sydney. It was also my final-term thesis at Macquarie. I was in the AI/ML research team, in the User Liveness R&D stream, working with the company's data scientist.\n\nThe problem. Liveness detection decides whether the face in front of the camera is a real person. It has to catch three kinds of attack:\n\n- Photo or video attacks: someone holds up a printed photo or a screen showing the user.\n- Deepfakes: AI-generated video of the user moving or talking.\n- 3D mask or model attacks: a mask, or a model trained on the user's face.\n\nTruuth's production liveness model was built on MobileNet. My task was to improve it using current research, so it caught more spoofs without rejecting real users.",
+      "kind": "kb",
+      "hash": "a94b6b64fcf69460"
+    },
+    {
+      "id": "work-projects-user-liveness-detection-truuth-ml-engineer-intern-jul-to-oct-2023-2",
+      "title": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023",
+      "path": [
+        "Work projects",
+        "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+      ],
+      "text": "How it's measured. Two error rates, both as close to 0 as possible:\n\n- False acceptance rate (FAR): spoofs let through. This is the security failure.\n- False rejection rate (FRR): real users turned away. This is the user-experience failure.\n\nLowering one usually raises the other, so every change was judged on both.\n\nWhat I did, in order:",
+      "kind": "kb",
+      "hash": "c5573ff982f75734"
+    },
+    {
+      "id": "work-projects-user-liveness-detection-truuth-ml-engineer-intern-jul-to-oct-2023-3",
+      "title": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023",
+      "path": [
+        "Work projects",
+        "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+      ],
+      "text": "1. Literature review of current face anti-spoofing research.\n2. Shortlisted three papers with code and summarised each on Confluence with its pros, cons and models: a generalizable semi-supervised method (Sergievskiy et al., 2022), Bi-FPNFAS using Fourier spectra (Roy et al., 2021) and PAtt-Lite, a lightweight MobileNet with patch attention (Ngwe et al., 2023). Two of them trained on the same datasets, OULU-NPU and Replay-Attack.\n3. Tried to reproduce the semi-supervised method, the only one with public code, on AWS SageMaker. I prepared the MSU-MFSD dataset for it (below).\n4. Moved to a second paper: a multi-scale colour inversion dual-stream CNN (Shu et al., 2023), which also uses a MobileNet backbone. I built its attention layer, PCBAM, on top of our MobileNet.\n5. Retrained on better data for print attacks.",
+      "kind": "kb",
+      "hash": "d555c2b24a8736d7"
+    },
+    {
+      "id": "work-projects-user-liveness-detection-truuth-ml-engineer-intern-jul-to-oct-2023-4",
+      "title": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023",
+      "path": [
+        "Work projects",
+        "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+      ],
+      "text": "6. Fused models for print attacks, screen attacks and the base MobileNet into one prediction, and produced a TensorFlow Lite model for the app.\n\nTools, and why I chose them. Python, AWS S3 for the datasets, SageMaker notebook instances for training and experiments, PyTorch for the reproduced paper's code, MobileNet as the production backbone, and TensorFlow Lite for the model shipped to the mobile app. Confluence for the research write-ups, and Scrum for the team's way of working.\n\nThe production MobileNet was in TensorFlow/Keras, since the pretrained weights came as .h5 files and the output was TensorFlow Lite.\n\nDecisions and trade-offs.",
+      "kind": "kb",
+      "hash": "f724803e5ebf028b"
+    },
+    {
+      "id": "work-projects-user-liveness-detection-truuth-ml-engineer-intern-jul-to-oct-2023-5",
+      "title": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023",
+      "path": [
+        "Work projects",
+        "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+      ],
+      "text": "- Start from research, but only papers with code. Of the three shortlisted, only the semi-supervised method had a public implementation, so it was chosen first.\n- One dataset first. Three datasets were available. I moved only MSU-MFSD into the environment at first, to get the setup working before scaling up.\n- Stop a paper when the cost outweighs the gain. The reproduction needed most of the codebase rewritten, so the team agreed to drop it and try the next paper instead.\n- Don't ship a model that trades one failure for another. The PCBAM version brought false rejections down to 0.04 but let 27% of spoofs through on production_v2 data. We decided not to integrate it.\n- Fix the data before the architecture. Once the base MobileNet was performing well, more and better training data looked more promising than further layers.",
+      "kind": "kb",
+      "hash": "cb11ca076f84335a"
+    },
+    {
+      "id": "work-projects-user-liveness-detection-truuth-ml-engineer-intern-jul-to-oct-2023-6",
+      "title": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023",
+      "path": [
+        "Work projects",
+        "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+      ],
+      "text": "- Combine specialists. Separate models for print and screen attacks, fused with the base model, gave the best balance.\n\nWhat went wrong and how I fixed it.\n\n- The paper's code wouldn't run. Python and PyTorch versions didn't match the SageMaker instance (Amazon Linux 1). I had a new instance built on Amazon Linux 2 with Python 3.10.\n- Model format mismatch. The code expected EfficientNet-B3 pretrained weights as a pickle file; the published weights were .h5. It was tightly coupled to its own training setup and dataset layout, which the paper didn't describe, and the repo's open issues on exactly these points were unanswered. I wrote my own main.py with custom values to get past the hard-wired run script. In the end it would have needed a near rewrite, so we stopped.",
+      "kind": "kb",
+      "hash": "dc7e9cc40ccd1c91"
+    },
+    {
+      "id": "work-projects-user-liveness-detection-truuth-ml-engineer-intern-jul-to-oct-2023-7",
+      "title": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023",
+      "path": [
+        "Work projects",
+        "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+      ],
+      "text": "- Dataset in the wrong shape. MSU-MFSD arrived from S3 as split zip files of videos, sorted into real and attack. The code needed JPG frames split into train, test and validation sets. I wrote three notebooks to copy the data from S3, combine and unzip the archives, and convert the videos to images.\n- Rotating credentials. The S3 bucket's keys changed regularly for security, so the copy script had to be updated every time it ran.\n- No code for the second paper. The colour inversion method was described but not published, so I built PCBAM from the description. Adding colour inversion as an input to our model proved too complex, and the PCBAM results weren't good enough to keep going.",
+      "kind": "kb",
+      "hash": "a266b26d75abc2f8"
+    },
+    {
+      "id": "work-projects-user-liveness-detection-truuth-ml-engineer-intern-jul-to-oct-2023-8",
+      "title": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023",
+      "path": [
+        "Work projects",
+        "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+      ],
+      "text": "- Real spoofs the model missed. Spoof images in the production sample showed the frame of the phone or printed photo, and the model classed them as real. The training data was high-definition close-ups without that frame. We enlarged the crop to include the frame and split the images accordingly.\n- A bigger dataset made things worse. I rebuilt the print-attack dataset (version 5 to version 6) and retrained, but version 6 performed worse, so the fusion used the version 5 model.\n\nFindings and results. False acceptance and false rejection rates on test data:",
+      "kind": "kb",
+      "hash": "ce38c49534bee9eb"
+    },
+    {
+      "id": "work-projects-user-liveness-detection-truuth-ml-engineer-intern-jul-to-oct-2023-9",
+      "title": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023",
+      "path": [
+        "Work projects",
+        "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+      ],
+      "text": "- Model: PCBAM on MobileNet, first test on production_v2 data; FAR: 0.17; FRR: 0.19\n- Model: PCBAM on MobileNet, retrained on balanced data, tested on production_v2; FAR: 0.27; FRR: 0.04\n- Model: Print-attack model, print data; FAR: 0.14; FRR: 0.14\n- Model: Fusion, majority vote; FAR: 0.10; FRR: 0.08\n- Model: Fusion, weighted average; FAR: 0.03; FRR: 0.20\n\nThe fused model was the best outcome. Weighted averaging caught almost every spoof but rejected more real users; majority voting balanced the two.",
+      "kind": "kb",
+      "hash": "d2187377986eddcd"
+    },
+    {
+      "id": "work-projects-user-liveness-detection-truuth-ml-engineer-intern-jul-to-oct-2023-10",
+      "title": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023",
+      "path": [
+        "Work projects",
+        "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+      ],
+      "text": "Deployment. I handed the lightweight TensorFlow Lite model to the app team to integrate. It went into the live, customer-facing identity verification app as scalable microservices on AWS SageMaker, improving detection accuracy and handling concurrent verification requests. Alongside that, I built and tuned the data processing pipelines on S3 and SageMaker for training and experiments, monitored the live services, supported feature deployments, and restored functionality within SLA timeframes when things broke.\n\nWhat I'd do differently.\n\n- Check that a paper's code runs and its data format is documented before committing weeks to it.\n- Look at real production samples in the first week. The phone-frame problem only showed up late, and it explained more errors than any architecture change.\n- Treat dataset versions like code, with a test before replacing the old one.",
+      "kind": "kb",
+      "hash": "59dbd28f76bc92be"
+    },
+    {
+      "id": "work-projects-user-liveness-detection-truuth-ml-engineer-intern-jul-to-oct-2023-11",
+      "title": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023",
+      "path": [
+        "Work projects",
+        "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+      ],
+      "text": "Papers I worked from.\n\n- Sergievskiy, Vlasov and Trusov (2022), Generalizable Method for Face Anti-Spoofing with Semi-Supervised Learning.\n- Roy et al. (2021), Bi-FPNFAS: Bi-Directional Feature Pyramid Network for Pixel-Wise Face Anti-Spoofing by Leveraging Fourier Spectra, Sensors.\n- Ngwe et al. (2023), PAtt-Lite: Lightweight Patch and Attention MobileNet for Challenging Facial Expression Recognition.\n- Shu et al. (2023), Face spoofing detection based on multi-scale color inversion dual-stream convolutional neural network, Expert Systems with Applications.",
+      "kind": "kb",
+      "hash": "80296a919c2a8fac"
+    },
+    {
+      "id": "work-projects-medical-image-analysis-platform-infinite-computer-solutions-aug-to-dec-2021",
+      "title": "Medical Image Analysis Platform · Infinite Computer Solutions · Aug to Dec 2021",
+      "path": [
+        "Work projects",
+        "Medical Image Analysis Platform · Infinite Computer Solutions · Aug to Dec 2021"
+      ],
+      "text": "Context and my role. I worked at Infinite Computer Solutions, placed with their client GE HealthCare on its Edison Health Link platform: refining models that read MRI scans. It was a senior role. Besides the modelling, I trained new joiners and did their code reviews. I joined as a replacement for someone who had left, so I also had to understand his code and methods.\n\nThe problem. The model wasn't trained well enough to pick out anomalies, and there was no proper ETL structure. The data was all over the place, which made it hard to pinpoint and fix what was going wrong.\n\nTools, and why I chose them. Python and VS Code. The models were deployed behind Flask services, orchestrated through AWS SageMaker, and integrated with the platform in real time. CNN-based models for segmentation, classification and anomaly detection.\n\nDecisions and trade-offs.",
+      "kind": "kb",
+      "hash": "edfe8bcf5fcc9221"
+    },
+    {
+      "id": "work-projects-medical-image-analysis-platform-infinite-computer-solutions-aug-to-dec-2021-2",
+      "title": "Medical Image Analysis Platform · Infinite Computer Solutions · Aug to Dec 2021",
+      "path": [
+        "Work projects",
+        "Medical Image Analysis Platform · Infinite Computer Solutions · Aug to Dec 2021"
+      ],
+      "text": "- Map the codebase before changing it. I went through it and designed a structure of the whole thing: which functions and files exist, which parameters connect them, and how they call each other. I turned that into an architecture document, so I could work on it and so juniors or anyone joining could follow it too.\n- Build a proper ETL structure with the team before retraining, so training ran on clean, consistent data.\n- Set up feedback loops so the models kept improving after release, in a regulated setting where compliance wasn't optional.\n- Architecture for segmentation: U-Net\n\nWhat went wrong and how I fixed it. Taking over someone else's code with no documentation and scattered data. Mapping the architecture first made the problems visible and gave the team a shared picture.\n\nFindings and results. The models improved diagnostic accuracy by 25% and reduced false positives.",
+      "kind": "kb",
+      "hash": "2ba84588c2b7fe34"
+    },
+    {
+      "id": "work-projects-medical-image-analysis-platform-infinite-computer-solutions-aug-to-dec-2021-3",
+      "title": "Medical Image Analysis Platform · Infinite Computer Solutions · Aug to Dec 2021",
+      "path": [
+        "Work projects",
+        "Medical Image Analysis Platform · Infinite Computer Solutions · Aug to Dec 2021"
+      ],
+      "text": "What I'd do differently. Write the architecture document as the first deliverable on any inherited codebase, not only when problems appear.",
+      "kind": "kb",
+      "hash": "83cb93558b46b172"
+    },
+    {
+      "id": "work-projects-evacuation-risk-assessment-tetra-soft-dec-2020-to-jul-2021",
+      "title": "Evacuation Risk Assessment · Tetra Soft · Dec 2020 to Jul 2021",
+      "path": [
+        "Work projects",
+        "Evacuation Risk Assessment · Tetra Soft · Dec 2020 to Jul 2021"
+      ],
+      "text": "Context and my role. I worked at Tetra Soft, placed with their client Chubb Insurance on its Passport 360 platform. The work was evaluating policies through predictive models of medical and political evacuation risk.\n\nThe problem. The insurer needed a consistent way to judge how likely a medical or political evacuation was for a destination or traveller, to support policy decisions, and the people using it weren't technical.\n\nTools, and why I chose them. Python and VS Code, Azure Data Factory and Databricks for data processing and workflow automation, Power BI to present the outputs to non-technical users, Scrum, and version control for the codebase. Git.\n\nDecisions and trade-offs.\n\n- Present results in Power BI, so the people deciding didn't have to read model output.\n- Prefer models that can be explained to underwriters over the most accurate black box.",
+      "kind": "kb",
+      "hash": "bca2c4ebdb6c82e2"
+    },
+    {
+      "id": "work-projects-evacuation-risk-assessment-tetra-soft-dec-2020-to-jul-2021-2",
+      "title": "Evacuation Risk Assessment · Tetra Soft · Dec 2020 to Jul 2021",
+      "path": [
+        "Work projects",
+        "Evacuation Risk Assessment · Tetra Soft · Dec 2020 to Jul 2021"
+      ],
+      "text": "What went wrong and how I fixed it.\n\n- Evacuations are rare, so the data was heavily imbalanced. Handled with class weighting and by judging models on recall for the rare class, not overall accuracy.\n- Inputs came from several sources in different formats. The Data Factory and Databricks pipelines standardised them before modelling.",
+      "kind": "kb",
+      "hash": "4cd1de6dcc5dce45"
+    },
+    {
+      "id": "work-projects-sentiment-analysis-with-bert-hcl-2017-to-2020",
+      "title": "Sentiment Analysis with BERT · HCL · 2017 to 2020",
+      "path": [
+        "Work projects",
+        "Sentiment Analysis with BERT · HCL · 2017 to 2020"
+      ],
+      "text": "Context and my role. At HCL I built a BERT-based sentiment analysis model and integrated it into a production voice platform. I also turned business requirements into technical specifications and managed the design and testing that followed.\n\nThe problem. The voice platform needed to tell how callers felt, positive, neutral or negative, at a scale nobody could listen to by hand.\n\nTools, and why I chose them. BERT and Python. Hugging Face Transformers, with the model fine-tuned on labelled call transcripts.\n\nDecisions and trade-offs. BERT over keyword or bag-of-words methods, because it reads a word in the context of the whole sentence, which matters for negation (\"not bad\").\n\nWhat went wrong and how I fixed it.",
+      "kind": "kb",
+      "hash": "820f796503d6e4d9"
+    },
+    {
+      "id": "work-projects-sentiment-analysis-with-bert-hcl-2017-to-2020-2",
+      "title": "Sentiment Analysis with BERT · HCL · 2017 to 2020",
+      "path": [
+        "Work projects",
+        "Sentiment Analysis with BERT · HCL · 2017 to 2020"
+      ],
+      "text": "- It was an early lesson in the gap between a model that works in a notebook and one that works for users.\n- Speech-to-text errors in the transcripts dragged accuracy down.\n- BERT was slow for production, so latency had to be managed.",
+      "kind": "kb",
+      "hash": "a830bb73c12a1eea"
+    },
+    {
+      "id": "work-projects-ocr-document-parsing-hcl-2017-to-2020",
+      "title": "OCR Document Parsing · HCL · 2017 to 2020",
+      "path": [
+        "Work projects",
+        "OCR Document Parsing · HCL · 2017 to 2020"
+      ],
+      "text": "Context and my role. I designed deep learning and OCR models in Python to parse documents automatically, replacing manual data entry. Microservices in ASP.NET and C# handled the requests.\n\nThe problem. Staff were typing data from documents into systems by hand, which was slow and error-prone.\n\nTools, and why I chose them. Python and VS Code for the models, ASP.NET and C# for the microservices. OCR engine: Tesseract\n\nDecisions and trade-offs.\n\n- Keep the models in Python and the service layer in .NET, matching the systems around it.\n- Send fields with low recognition confidence to a person instead of entering them automatically.\n\nWhat went wrong and how I fixed it.",
+      "kind": "kb",
+      "hash": "8ce64c6486c7d43f"
+    },
+    {
+      "id": "work-projects-ocr-document-parsing-hcl-2017-to-2020-2",
+      "title": "OCR Document Parsing · HCL · 2017 to 2020",
+      "path": [
+        "Work projects",
+        "OCR Document Parsing · HCL · 2017 to 2020"
+      ],
+      "text": "- Poor scans and skewed pages. Cleaning up the image first (straightening, contrast) before OCR fixed most of them.\n- Layouts varied between suppliers, so extraction rules written for one layout broke on the next.",
+      "kind": "kb",
+      "hash": "862605bf9841d953"
+    },
+    {
+      "id": "how-i-work-and-how-i-learn-how-i-pick-up-a-new-tool",
+      "title": "How I pick up a new tool",
+      "path": [
+        "How I work, and how I learn",
+        "How I pick up a new tool"
+      ],
+      "text": "I'm always keen to learn a new tool. In a field that moves this fast, you have to be a smart learner, not just a quick one. Three examples. At City of Gold Coast I picked up Power Automate on the job, and I now use it to automate pipelines and repetitive steps. I picked up AWS at earlier jobs, most recently machine learning on AWS at Truuth: writing notebooks, setting up environments, S3 buckets, the model registry. It took me one to two weeks to learn it, adapt and implement. Doing that on a live project made me learn faster, and it kept me motivated. Power Automate was a bit more complex, but it took about the same. Given good, validated source material, I can learn most things within two weeks. The most recent is Power BI, which I picked up as a Data Analyst at City of Gold Coast with no prior experience in it.",
+      "kind": "kb",
+      "hash": "826ad9af24241d65"
+    },
+    {
+      "id": "how-i-work-and-how-i-learn-how-i-pick-up-a-new-tool-2",
+      "title": "How I pick up a new tool",
+      "path": [
+        "How I work, and how I learn",
+        "How I pick up a new tool"
+      ],
+      "text": "I already understood data, statistics and how to get insights, but presenting them to clients is a different skill, so I had to learn visualization quickly. I've since delivered many successful solutions to clients with it. I keep an eye out for tools that make work faster.",
+      "kind": "kb",
+      "hash": "a85d4876a3e0190e"
+    },
+    {
+      "id": "how-i-work-and-how-i-learn-career-moves-that-needed-new-skills",
+      "title": "Career moves that needed new skills",
+      "path": [
+        "How I work, and how I learn",
+        "Career moves that needed new skills"
+      ],
+      "text": "Software engineering to ML. I started at HCL Technologies as a backend developer, testing and developing operating systems on Fujitsu servers. That's where I learned about clustering, virtualization and how servers interact. Then I moved into building software tools, which gave me my first hands-on work with models and with using streamlined data to get more insights. To make the move properly, I did a master's in data science at Macquarie University, so I'd understand data and the statistics behind it. I learned all of it through practice. I think that's the best way to learn: you see the work happen in front of you, and you can check each step to know whether you're on the right path or getting the wrong answers.",
+      "kind": "kb",
+      "hash": "833ab78716ef5a92"
+    },
+    {
+      "id": "how-i-work-and-how-i-learn-building-what-didn-t-exist",
+      "title": "Building what didn't exist",
+      "path": [
+        "How I work, and how I learn",
+        "Building what didn't exist"
+      ],
+      "text": "Most of my personal projects start because the data or the tool I wanted didn't exist yet. SEQ Transit AI: TransLink publishes monthly on-time averages but no stop-level or trip-level delay history, so I built my own collector on the real-time feed and started recording, because every day not collected is history I can't get back. That record is what the delay model learns from. The Automated Scheme Research Tool: government scheme details sit in long PDFs and web articles, so I built a tool that loads them and answers questions about benefits, eligibility, how to apply and which documents you need. Maternal Health and Early Outbreak Warning: after reading the UNCTAD 2021 white paper on AI for Good, I built a minimal prototype anyone could run locally, simple enough for one developer, an NGO or a researcher to pick up and extend. I've written up each of them on Medium.",
+      "kind": "kb",
+      "hash": "6dec4310778cd662"
+    },
+    {
+      "id": "how-i-work-and-how-i-learn-how-i-work-with-business-teams",
+      "title": "How I work with business teams",
+      "path": [
+        "How I work, and how I learn",
+        "How I work with business teams"
+      ],
+      "text": "I collaborate well. Working at the council has taught me how to manage and maintain stakeholder requirements, and how to coordinate work across a team. Most of my work sits between the department asking the question and the data engineers, data scientists and business analysts who help deliver the answer, and the goal is a solution delivered on time. How I approach it: I start from the decision the person is trying to make, not the chart they ask for. I go through the requirements with them before I build, because a request is easy to misread, and I turn them into a short list of prioritised questions. I agree the deliverable up front and show a rough draft early, so sign-off comes from reacting to something real and the scope doesn't creep. I keep people updated as the work moves, and I'm open about what a dashboard can't answer when the data won't support it.",
+      "kind": "kb",
+      "hash": "a872a05a08e4a15d"
+    },
+    {
+      "id": "how-i-work-and-how-i-learn-how-i-work-with-business-teams-2",
+      "title": "How I work with business teams",
+      "path": [
+        "How I work, and how I learn",
+        "How I work with business teams"
+      ],
+      "text": "Once it's built, I document the definitions and business rules so it still makes sense after I've moved on.",
+      "kind": "kb",
+      "hash": "0b5c66c786be0f9c"
+    },
+    {
+      "id": "how-i-work-and-how-i-learn-what-i-m-learning-right-now",
+      "title": "What I'm learning right now",
+      "path": [
+        "How I work, and how I learn",
+        "What I'm learning right now"
+      ],
+      "text": "Prompting, and keeping up with AI models, chat assistants and agent tools as new versions come out. I read white papers, not just release notes. The UNCTAD 2021 paper on AI for Good is what started my Maternal Health project.",
+      "kind": "kb",
+      "hash": "4ea33e2336151cc4"
+    },
+    {
+      "id": "opinions-when-generative-ai-is-the-wrong-tool",
+      "title": "When generative AI is the wrong tool",
+      "path": [
+        "Opinions",
+        "When generative AI is the wrong tool"
+      ],
+      "text": "When the answer has to be exact and traceable. A council figure has to reconcile against the source system, and a generative model can give a confident answer that doesn't. In the Scheme Research Tool I used extractive question answering, which takes the answer straight from the source document, and kept the OpenAI API as an optional upgrade. Generative AI is good at drafting, summarising and searching messy text. For counts, totals and anything a decision will be checked against, I'd use a query, a rule or a simple model.",
+      "kind": "kb",
+      "hash": "0f4902043814434f"
+    },
+    {
+      "id": "opinions-how-i-decide-between-a-simple-model-and-a-complex-one",
+      "title": "How I decide between a simple model and a complex one",
+      "path": [
+        "Opinions",
+        "How I decide between a simple model and a complex one"
+      ],
+      "text": "I start with the simplest model that could work and make the complex one earn its place. In the Maternal Health prototype I used logistic regression and rolling z-scores, because the people using it need to see why something was flagged. At Truuth the production model was MobileNet, small enough to run in the app, and the ensemble I built added print-attack and screen-attack models on top. I ask three questions: does the extra accuracy change the decision, can the people using it understand it, and can it run where it needs to run?",
+      "kind": "kb",
+      "hash": "2fd8a10382872f13"
+    },
+    {
+      "id": "opinions-what-makes-a-dashboard-people-actually-use",
+      "title": "What makes a dashboard people actually use",
+      "path": [
+        "Opinions",
+        "What makes a dashboard people actually use"
+      ],
+      "text": "It answers the questions someone actually has to decide on. I turn requirements into a short, prioritised list of questions and answer the top ones well, rather than showing everything. People also have to trust the numbers, so I reconcile them against the source systems and write the definitions down. And it has to stay current without anyone chasing it, which is why I automate the refresh steps with Power Automate.",
+      "kind": "kb",
+      "hash": "652e5cf5ad415aee"
+    },
+    {
+      "id": "opinions-how-i-d-bring-ai-into-a-team-that-hasn-t-used-it",
+      "title": "How I'd bring AI into a team that hasn't used it",
+      "path": [
+        "Opinions",
+        "How I'd bring AI into a team that hasn't used it"
+      ],
+      "text": "Start small, with one repetitive task people already find tedious, and show a working draft rather than a pitch. Keep a person reviewing the output until the team trusts it, and write down what the tool can't do, the way I documented limits, privacy and bias for the Maternal Health prototype. Then measure the time it saves and grow from there.",
+      "kind": "kb",
+      "hash": "6b0bcbe3a46c8993"
+    },
+    {
+      "id": "opinions-what-i-look-for-in-a-team-or-role",
+      "title": "What I look for in a team or role",
+      "path": [
+        "Opinions",
+        "What I look for in a team or role"
+      ],
+      "text": "A team that puts models into production, not just notebooks, because that's where I want to grow: from data analysis into ML engineering. I like working across data engineering, data science and the business, as I do now. And I want to keep learning on live projects, because that's how I learn fastest.",
+      "kind": "kb",
+      "hash": "787b7ec71fe81a53"
+    },
+    {
+      "id": "opinions-something-i-changed-my-mind-about",
+      "title": "Something I changed my mind about",
+      "path": [
+        "Opinions",
+        "Something I changed my mind about"
+      ],
+      "text": "I used to think the model was the hardest part of a data project. Building SEQ Transit AI and working at the council changed that. Often the data doesn't exist until you collect it, and a request is easy to misread, so most of the work is getting the right data and the right question. The model comes after that.",
+      "kind": "kb",
+      "hash": "4e973b35b6a0a4bf"
+    }
+  ],
+  "skills": [
+    {
+      "skill": "Python, pandas",
+      "tier": "strong",
+      "source": "SEQ Transit AI"
+    },
+    {
+      "skill": "XGBoost",
+      "tier": "strong",
+      "source": "SEQ Transit AI"
+    },
+    {
+      "skill": "Building data collection pipelines",
+      "tier": "strong",
+      "source": "SEQ Transit AI"
+    },
+    {
+      "skill": "AWS EC2, S3, CloudFront",
+      "tier": "worked",
+      "source": "SEQ Transit AI"
+    },
+    {
+      "skill": "FastAPI",
+      "tier": "worked",
+      "source": "SEQ Transit AI"
+    },
+    {
+      "skill": "Leaflet",
+      "tier": "worked",
+      "source": "SEQ Transit AI"
+    },
+    {
+      "skill": "Streamlit",
+      "tier": "worked",
+      "source": "SEQ Transit AI"
+    },
+    {
+      "skill": "Docker",
+      "tier": "worked",
+      "source": "SEQ Transit AI"
+    },
+    {
+      "skill": "GTFS-Realtime data",
+      "tier": "worked",
+      "source": "SEQ Transit AI"
+    },
+    {
+      "skill": "React, Vite, Tailwind",
+      "tier": "briefly",
+      "source": "SEQ Transit AI"
+    },
+    {
+      "skill": "Python",
+      "tier": "strong",
+      "source": "Automated Scheme Research Tool"
+    },
+    {
+      "skill": "Retrieval-augmented generation (RAG)",
+      "tier": "worked",
+      "source": "Automated Scheme Research Tool"
+    },
+    {
+      "skill": "LangChain",
+      "tier": "worked",
+      "source": "Automated Scheme Research Tool"
+    },
+    {
+      "skill": "FAISS and vector search",
+      "tier": "worked",
+      "source": "Automated Scheme Research Tool"
+    },
+    {
+      "skill": "Hugging Face Transformers, SentenceTransformers",
+      "tier": "worked",
+      "source": "Automated Scheme Research Tool"
+    },
+    {
+      "skill": "Extractive question answering (DistilBERT)",
+      "tier": "worked",
+      "source": "Automated Scheme Research Tool"
+    },
+    {
+      "skill": "Streamlit",
+      "tier": "worked",
+      "source": "Automated Scheme Research Tool"
+    },
+    {
+      "skill": "OpenAI API",
+      "tier": "briefly",
+      "source": "Automated Scheme Research Tool"
+    },
+    {
+      "skill": "Python, pandas, NumPy",
+      "tier": "strong",
+      "source": "Maternal Health and Early Outbreak Warning"
+    },
+    {
+      "skill": "scikit-learn, logistic regression",
+      "tier": "strong",
+      "source": "Maternal Health and Early Outbreak Warning"
+    },
+    {
+      "skill": "Anomaly detection (z-scores, rolling statistics)",
+      "tier": "worked",
+      "source": "Maternal Health and Early Outbreak Warning"
+    },
+    {
+      "skill": "Streamlit",
+      "tier": "worked",
+      "source": "Maternal Health and Early Outbreak Warning"
+    },
+    {
+      "skill": "SQLite",
+      "tier": "worked",
+      "source": "Maternal Health and Early Outbreak Warning"
+    },
+    {
+      "skill": "Synthetic data generation",
+      "tier": "worked",
+      "source": "Maternal Health and Early Outbreak Warning"
+    },
+    {
+      "skill": "Responsible AI documentation (limits, privacy, bias)",
+      "tier": "worked",
+      "source": "Maternal Health and Early Outbreak Warning"
+    },
+    {
+      "skill": "Power BI, DAX, Power Query",
+      "tier": "strong",
+      "source": "City of Gold Coast · Data Analyst · Jun 2025 to now"
+    },
+    {
+      "skill": "Microsoft Fabric (Lakehouse, semantic models)",
+      "tier": "strong",
+      "source": "City of Gold Coast · Data Analyst · Jun 2025 to now"
+    },
+    {
+      "skill": "Requirements gathering and stakeholder work",
+      "tier": "strong",
+      "source": "City of Gold Coast · Data Analyst · Jun 2025 to now"
+    },
+    {
+      "skill": "Python",
+      "tier": "strong",
+      "source": "City of Gold Coast · Data Analyst · Jun 2025 to now"
+    },
+    {
+      "skill": "Data validation and reconciliation",
+      "tier": "strong",
+      "source": "City of Gold Coast · Data Analyst · Jun 2025 to now"
+    },
+    {
+      "skill": "SharePoint",
+      "tier": "worked",
+      "source": "City of Gold Coast · Data Analyst · Jun 2025 to now"
+    },
+    {
+      "skill": "Power Automate",
+      "tier": "worked",
+      "source": "City of Gold Coast · Data Analyst · Jun 2025 to now"
+    },
+    {
+      "skill": "Data pipelines and automation",
+      "tier": "strong",
+      "source": "ICI · Data Engineer · Mar to May 2025"
+    },
+    {
+      "skill": "Data validation and quality checks",
+      "tier": "strong",
+      "source": "ICI · Data Engineer · Mar to May 2025"
+    },
+    {
+      "skill": "R",
+      "tier": "worked",
+      "source": "ICI · Data Engineer · Mar to May 2025"
+    },
+    {
+      "skill": "Marketing and campaign data",
+      "tier": "worked",
+      "source": "ICI · Data Engineer · Mar to May 2025"
+    },
+    {
+      "skill": "SQL",
+      "tier": "strong",
+      "source": "ICI · Data Engineer · Mar to May 2025"
+    },
+    {
+      "skill": "Computer vision and CNNs",
+      "tier": "strong",
+      "source": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+    },
+    {
+      "skill": "Reading and reproducing research papers",
+      "tier": "strong",
+      "source": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+    },
+    {
+      "skill": "Dataset preparation (video to frames, splits)",
+      "tier": "strong",
+      "source": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+    },
+    {
+      "skill": "Face anti-spoofing and liveness detection",
+      "tier": "worked",
+      "source": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+    },
+    {
+      "skill": "Attention modules (CBAM, PCBAM)",
+      "tier": "worked",
+      "source": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+    },
+    {
+      "skill": "Model fusion (weighted average, majority vote)",
+      "tier": "worked",
+      "source": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+    },
+    {
+      "skill": "Evaluating with FAR and FRR",
+      "tier": "worked",
+      "source": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+    },
+    {
+      "skill": "AWS SageMaker, S3",
+      "tier": "strong",
+      "source": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+    },
+    {
+      "skill": "PyTorch",
+      "tier": "worked",
+      "source": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+    },
+    {
+      "skill": "TensorFlow Lite",
+      "tier": "briefly",
+      "source": "User Liveness Detection · Truuth · ML Engineer intern · Jul to Oct 2023"
+    },
+    {
+      "skill": "Python",
+      "tier": "strong",
+      "source": "Medical Image Analysis Platform · Infinite Computer Solutions · Aug to Dec 2021"
+    },
+    {
+      "skill": "CNNs for medical imaging",
+      "tier": "strong",
+      "source": "Medical Image Analysis Platform · Infinite Computer Solutions · Aug to Dec 2021"
+    },
+    {
+      "skill": "ETL design",
+      "tier": "strong",
+      "source": "Medical Image Analysis Platform · Infinite Computer Solutions · Aug to Dec 2021"
+    },
+    {
+      "skill": "Code review and mentoring",
+      "tier": "strong",
+      "source": "Medical Image Analysis Platform · Infinite Computer Solutions · Aug to Dec 2021"
+    },
+    {
+      "skill": "Flask, AWS SageMaker",
+      "tier": "worked",
+      "source": "Medical Image Analysis Platform · Infinite Computer Solutions · Aug to Dec 2021"
+    },
+    {
+      "skill": "Python",
+      "tier": "strong",
+      "source": "Evacuation Risk Assessment · Tetra Soft · Dec 2020 to Jul 2021"
+    },
+    {
+      "skill": "Power BI",
+      "tier": "strong",
+      "source": "Evacuation Risk Assessment · Tetra Soft · Dec 2020 to Jul 2021"
+    },
+    {
+      "skill": "Predictive modelling",
+      "tier": "strong",
+      "source": "Evacuation Risk Assessment · Tetra Soft · Dec 2020 to Jul 2021"
+    },
+    {
+      "skill": "Azure Data Factory",
+      "tier": "worked",
+      "source": "Evacuation Risk Assessment · Tetra Soft · Dec 2020 to Jul 2021"
+    },
+    {
+      "skill": "Databricks",
+      "tier": "worked",
+      "source": "Evacuation Risk Assessment · Tetra Soft · Dec 2020 to Jul 2021"
+    },
+    {
+      "skill": "Scrum, version control",
+      "tier": "worked",
+      "source": "Evacuation Risk Assessment · Tetra Soft · Dec 2020 to Jul 2021"
+    },
+    {
+      "skill": "NLP",
+      "tier": "strong",
+      "source": "Sentiment Analysis with BERT · HCL · 2017 to 2020"
+    },
+    {
+      "skill": "BERT and transformers",
+      "tier": "worked",
+      "source": "Sentiment Analysis with BERT · HCL · 2017 to 2020"
+    },
+    {
+      "skill": "Python",
+      "tier": "strong",
+      "source": "Sentiment Analysis with BERT · HCL · 2017 to 2020"
+    },
+    {
+      "skill": "Taking a model to production",
+      "tier": "worked",
+      "source": "Sentiment Analysis with BERT · HCL · 2017 to 2020"
+    },
+    {
+      "skill": "OCR and document parsing",
+      "tier": "worked",
+      "source": "OCR Document Parsing · HCL · 2017 to 2020"
+    },
+    {
+      "skill": "Deep learning",
+      "tier": "strong",
+      "source": "OCR Document Parsing · HCL · 2017 to 2020"
+    },
+    {
+      "skill": "C#, ASP.NET",
+      "tier": "worked",
+      "source": "OCR Document Parsing · HCL · 2017 to 2020"
+    },
+    {
+      "skill": "Microservices",
+      "tier": "worked",
+      "source": "OCR Document Parsing · HCL · 2017 to 2020"
+    }
+  ],
+  "boundaries": [
+    "Salary, rates and expectations",
+    "Notice period, start dates and availability",
+    "Why I'm leaving or would leave a role",
+    "Anything confidential about an employer, client or colleague",
+    "Commitments on my behalf: interviews, offers, contracts"
+  ],
+  "contact": {
+    "email": "proteeksanyal1994@gmail.com"
+  }
+}
