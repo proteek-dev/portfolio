@@ -83,6 +83,14 @@
           <button class="icon-btn mic" id="micBtn" title="Hold to speak" aria-label="Toggle voice input">🎤</button>
           <button class="icon-btn send" id="sendBtn" title="Send" aria-label="Send message" disabled>↑</button>
         </div>
+        <!-- Shown only when this browser can run the on-device model (WebGPU) -->
+        <div class="model-row" id="modelRow" hidden>
+          <label class="model-switch">
+            <input type="checkbox" role="switch" id="modelSwitch" />
+            <span class="model-switch-track" aria-hidden="true"></span>
+            <span id="modelLabel">Try the in-browser AI</span>
+          </label>
+        </div>
         <p class="voice-hint" id="voiceHint">🎤 click mic to speak &nbsp;·&nbsp; ↑ or Enter to send</p>
       </div>
 
@@ -92,20 +100,28 @@
   <script src="assets/js/motion.js"></script>
   <script src="assets/js/app.js"></script>
   <script src="assets/js/ask-engine.js"></script>
+  <script src="assets/js/ai/retrieve.js"></script>
+  <script src="assets/js/ai/jobs.js"></script>
+  <script src="assets/js/ai/answer.js"></script>
+  <script src="assets/js/ai/embed.js"></script>
+  <script src="assets/js/ai/config.js"></script>
+  <script src="assets/js/ai/generate.js"></script>
+  <script src="assets/js/ai/memory.js"></script>
   <script>
   (async () => {
-    /* ── Load persona data ───────────────────────────────────── */
-    let P;
-    try {
-      const r = await fetch('assets/persona.json');
-      if (!r.ok) throw new Error(r.status);
-      P = await r.json();
-    } catch (e) {
-      console.error('persona.json failed to load:', e);
+    /* ── Load persona data and the knowledge base index ─────── */
+    const getJSON = url => fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+    const [persona, kb] = await Promise.allSettled([getJSON('assets/persona.json'), getJSON('assets/ai/kb-index.json')]);
+    if (persona.status === 'rejected') {
+      console.error('persona.json failed to load:', persona.reason);
       document.getElementById('messages').innerHTML =
         '<p class="load-error">Could not load persona data. Make sure assets/persona.json exists.</p>';
       return;
     }
+    const P = persona.value;
+    // Without the index, every question goes to the rule engine as before
+    const KB = kb.status === 'fulfilled' ? kb.value : null;
+    if (!KB) console.warn('kb-index.json failed to load, using the rule engine only:', kb.reason);
 
     /* ── Elements ────────────────────────────────────────────── */
     const messagesEl  = document.getElementById('messages');
@@ -124,7 +140,7 @@
       "Tell me about SEQ Transit AI",
       "What can you build for me?",
       "What's your experience with Power BI?",
-      "How does this chat work?",
+      "What's your view on when not to use generative AI?",
       "How can I contact you?",
     ];
     SUGGESTIONS.forEach(s => {
@@ -135,8 +151,60 @@
       suggestList.appendChild(b);
     });
 
-    /* ── Rule engine (assets/js/ask-engine.js) ─────────────── */
-    const chatState = {};
+    /* ── Answers ─────────────────────────────────────────────── */
+    // assets/js/ai/answer.js picks the rule engine, a skill summary or a knowledge base chunk
+    const EMAIL = (KB && KB.contact.email) || P.email;
+    const answer = AIAnswer.create({ P, KB, AskEngine, AIRetrieve, AIJobs });
+
+    // The embedding model (about 37 MB, all from this site) loads once the page is idle and
+    // helps match reworded questions. Until it's ready, or if it fails, retrieval is BM25 alone.
+    // Skipped when the visitor has asked to save data.
+    const saveData = navigator.connection && navigator.connection.saveData;
+    if (KB && window.AIEmbed && !saveData) {
+      const idle = window.requestIdleCallback || (fn => setTimeout(fn, 2000));
+      const start = () => idle(() => AIEmbed.load(KB));
+      if (document.readyState === 'complete') start();
+      else window.addEventListener('load', start, { once: true });
+    }
+
+    // An email draft to me with the question and the answer it got. Nothing is stored or sent
+    // anywhere else: the visitor's own mail app opens and they choose whether to send.
+    // Long text is cut so the link stays within what mail apps accept.
+    const MAIL_PART = 900;
+    function mailtoFor(question, reply) {
+      // Mail links want CRLF line breaks, including inside a pasted job ad
+      const cut = s => (s.length > MAIL_PART ? s.slice(0, MAIL_PART - 1) + '…' : s).replace(/\r?\n/g, '\r\n');
+      const body = [
+        'Question:', cut(question.trim()), '',
+        "The AI's answer:", cut(spoken(reply).trim()), '',
+        'Your name / how to reach you (optional):', '',
+      ].join('\r\n');
+      return `mailto:${EMAIL}?subject=${encodeURIComponent('Question from my portfolio AI')}&body=${encodeURIComponent(body)}`;
+    }
+
+    // Answer text with [label](url) links as real links. Text goes in as text nodes, so nothing
+    // is parsed as HTML. Only https:// and relative URLs become links; anything else stays text.
+    const LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+    const safeUrl = u => /^https:\/\//i.test(u) || !/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(u);
+    function renderText(el, text) {
+      let last = 0;
+      for (const m of text.matchAll(LINK)) {
+        el.append(text.slice(last, m.index));
+        if (safeUrl(m[2])) {
+          const a = document.createElement('a');
+          a.href = m[2];
+          a.textContent = m[1];
+          if (/^https:/i.test(m[2])) { a.target = '_blank'; a.rel = 'noopener'; }
+          el.append(a);
+        } else {
+          el.append(m[1]);
+        }
+        last = m.index + m[0].length;
+      }
+      el.append(text.slice(last));
+    }
+    // Speech reads link labels, never URLs
+    const spoken = text => text.replace(LINK, '$1');
 
     /* ── State helpers ───────────────────────────────────────── */
     function setOrbState(state) {
@@ -148,7 +216,9 @@
     }
 
     /* ── UI builders ─────────────────────────────────────────── */
-    function addMessage(text, role) {
+    // extra (answers only): { from: source path line, question: what was asked (adds the email
+    // link), sendable: true when the answer is "I haven't written about that" (a button instead) }
+    function addMessage(text, role, extra = {}) {
       const wrap   = document.createElement('div');
       wrap.className = `message ${role}`;
 
@@ -158,13 +228,41 @@
 
       const bubble = document.createElement('div');
       bubble.className = 'msg-bubble';
-      bubble.textContent = text;
+      fillBubble(bubble, text, extra);
 
       wrap.appendChild(av);
       wrap.appendChild(bubble);
       messagesEl.appendChild(wrap);
       scrollToBottom();
       return wrap;
+    }
+
+    // Text, source line and send button. Also used to finish a streamed answer in place.
+    function fillBubble(bubble, text, extra = {}) {
+      bubble.textContent = '';
+      const body = document.createElement('div');
+      body.className = 'msg-body';
+      renderText(body, text);
+      bubble.appendChild(body);
+      if (extra.from) {
+        const src = document.createElement('div');
+        src.className = 'msg-source';
+        src.textContent = `From: ${extra.from}`;
+        bubble.appendChild(src);
+      }
+      // Unanswered questions get a button; every other answer gets a small link
+      if (extra.question) {
+        const a = document.createElement('a');
+        a.href = mailtoFor(extra.question, text);
+        if (extra.sendable) {
+          a.className = 'btn msg-action';
+          a.textContent = 'Send this question to Proteek';
+        } else {
+          a.className = 'msg-link';
+          a.textContent = 'Not right? Tell Proteek';
+        }
+        bubble.appendChild(a);
+      }
     }
 
     function showTyping() {
@@ -195,10 +293,12 @@
     }
 
     /* ── TTS ─────────────────────────────────────────────────── */
-    const synth = window.speechSynthesis;
+    // Browsers without speech synthesis get no speech; everything else works
+    const synth = 'speechSynthesis' in window ? window.speechSynthesis : null;
     let preferredVoice = null;
 
     function pickVoice() {
+      if (!synth) return;
       const voices = synth.getVoices();
       const en = voices.filter(v => v.lang.startsWith('en'));
       preferredVoice =
@@ -209,7 +309,7 @@
         en[0] ||
         null;
     }
-    if (synth.onvoiceschanged !== undefined) synth.onvoiceschanged = pickVoice;
+    if (synth && synth.onvoiceschanged !== undefined) synth.onvoiceschanged = pickVoice;
     pickVoice();
 
     function speak(text) {
@@ -287,12 +387,88 @@
       }
     });
 
+    /* ── On-device model ─────────────────────────────────────── */
+    // Offered only when config.js sets AI_ENABLED and WebGPU can run it. Nothing downloads
+    // until the switch is turned on. Layer 1 (answer.js) always answers first; the model only
+    // rewrites or adds to that answer (see generate.js).
+    const modelRow    = document.getElementById('modelRow');
+    const modelSwitch = document.getElementById('modelSwitch');
+    const modelLabel  = document.getElementById('modelLabel');
+    let modelOn = false;
+
+    if (KB && window.AIGenerate) {
+      AIGenerate.capable().then(ok => {
+        if (!ok) return;
+        modelLabel.textContent = `Try the in-browser AI (about ${AIConfig.DOWNLOAD_MB} MB, stays on this device)`;
+        modelRow.hidden = false;
+      });
+    }
+
+    modelSwitch.addEventListener('change', async () => {
+      if (!modelSwitch.checked || AIGenerate.ready) { modelOn = modelSwitch.checked; return; }
+      modelSwitch.disabled = true;
+      // The rewrite check compares sentences with the embedding model, so make sure it's loading
+      if (window.AIEmbed) AIEmbed.load(KB);
+      const msg = addMessage('Loading the in-browser AI…', 'ai');
+      const bubble = msg.querySelector('.msg-bubble');
+      const body = msg.querySelector('.msg-body');
+      const bar = document.createElement('progress');
+      bar.className = 'msg-progress';
+      bar.max = 100;
+      bar.value = 0;
+      bar.setAttribute('aria-label', 'In-browser AI download');
+      bubble.appendChild(bar);
+      try {
+        await AIGenerate.load(p => {
+          bar.value = p.percent;
+          body.textContent = p.mb
+            ? `Loading the in-browser AI: ${p.mb} of about ${p.totalMb} MB (${p.percent}%)`
+            : `Loading the in-browser AI: ${p.percent}%`;
+        });
+        fillBubble(bubble, 'The in-browser AI is ready. It rewrites my notes in a friendlier voice and answers general questions.');
+        modelOn = true;
+      } catch (e) {
+        console.warn('In-browser AI failed to load:', e);
+        fillBubble(bubble, "The in-browser AI couldn't load on this device, so I'll keep answering from my notes.");
+        modelSwitch.checked = false;
+      }
+      modelSwitch.disabled = false;
+    });
+
+    // Streams the model's reply into one bubble. generate.js checks it and hands back the
+    // layer 1 answer when a check fails; if the model itself fails, layer 1 is used too.
+    async function modelReply(question, kind, l1, typing) {
+      let msg = null;
+      messagesEl.setAttribute('aria-busy', 'true');
+      let reply;
+      try {
+        reply = await AIGenerate.reply(question, kind, l1, {
+          kb: KB,
+          onToken: text => {
+            if (!msg) { typing.remove(); msg = addMessage('', 'ai'); }
+            msg.querySelector('.msg-body').textContent = text;
+            scrollToBottom();
+          },
+        });
+      } catch (e) {
+        console.warn('In-browser AI failed, answering from my notes:', e);
+        reply = l1;
+      }
+      typing.remove();
+      reply = { ...reply, question };
+      if (msg) fillBubble(msg.querySelector('.msg-bubble'), reply.text, reply);
+      else addMessage(reply.text, 'ai', reply);
+      messagesEl.setAttribute('aria-busy', 'false');
+      scrollToBottom();
+      return reply;
+    }
+
     /* ── Send flow ───────────────────────────────────────────── */
     let busy = false;
     let userHasSent = false;
 
     async function handleSend() {
-      const text = chatInput.value.trim();
+      const text = sentText();
       if (!text || busy) return;
       busy = true;
       userHasSent = true;
@@ -304,24 +480,123 @@
       // brief thinking delay
       await new Promise(r => setTimeout(r, 380 + Math.random() * 520));
 
-      const response = AskEngine.findResponse(P, text, chatState);
-      typing.remove();
-      addMessage(response, 'ai');
-      await speak(response);
+      const kind = answer.kind(text);
+      // Replies to "Want to pick up there?" and to an introduction carry no question, so they
+      // get no email link: their text can come from what this browser remembers
+      let reply = (await pickUpReply(text)) || introReply(text, kind);
+      if (reply) {
+        typing.remove();
+        addMessage(reply.text, 'ai');
+      } else {
+        reply = { ...(await answer(text)), question: text };
+        if (modelOn && AIGenerate.ready && kind !== 'fixed') {
+          reply = await modelReply(text, kind, reply, typing);
+        } else {
+          typing.remove();
+          addMessage(reply.text, 'ai', reply);
+        }
+      }
+      if (memory) memory.record(text, reply, kind);
+      // Only the finished answer is spoken, never the stream
+      await speak(spoken(reply.text));
 
       busy = false;
     }
 
     sendBtn.addEventListener('click', handleSend);
+    // The input is one line, so a pasted job ad loses its line breaks and bullet structure.
+    // Keep the pasted text and send it as pasted, unless it has been edited since.
+    let pasted = null;
+    const squash = s => s.replace(/\s+/g, '');
+    chatInput.addEventListener('paste', e => {
+      const t = e.clipboardData && e.clipboardData.getData('text');
+      pasted = t && /\n/.test(t) ? t : null;
+    });
+    function sentText() {
+      const typed = chatInput.value.trim();
+      const text = pasted && squash(pasted) === squash(typed) ? pasted.trim() : typed;
+      pasted = null;
+      return text;
+    }
+
     chatInput.addEventListener('keydown', e => {
       if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
     });
 
-    /* ── Boot greeting ───────────────────────────────────────── */
+    /* ── Boot greeting and memory ────────────────────────────── */
+    // assets/js/ai/memory.js keeps the visitor's intro, last job ad and last 10 turns in this
+    // browser only. A returning visitor sees their last visit, folded, above a greeting that
+    // picks up from it. Without storage, every visit starts fresh and nothing mentions memory.
+    const memory = window.AIMemory && AIMemory.available ? AIMemory : null;
+    const past = memory && memory.load();
+    const pastRole = memory && memory.lastRole(past);
+    let history = null;
+    if (past && past.turns && past.turns.length) {
+      history = document.createElement('details');
+      history.className = 'history';
+      const summary = document.createElement('summary');
+      const n = past.turns.length;
+      summary.textContent = `Your last visit (${n} question${n === 1 ? '' : 's'})`;
+      const log = document.createElement('div');
+      log.className = 'history-log';
+      history.append(summary, log);
+      messagesEl.appendChild(history);
+      // No question in extra, so no email link: these are stored, not typed this visit
+      for (const t of past.turns) {
+        log.appendChild(addMessage(t.q, 'user'));
+        log.appendChild(addMessage(t.a, 'ai', { from: t.from }));
+      }
+    }
+
+    // True until the visitor's first message, while "Want to pick up there?" can be answered
+    let pickUp = !!pastRole;
+    const YES = /^(yes|yeah|yep|sure|ok|okay|please|go on|let's|lets)\b/i;
+    const NO = /^(no|nope|nah|not now)\b/i;
+    async function pickUpReply(text) {
+      if (!pickUp) return null;
+      pickUp = false;
+      if (NO.test(text)) return { text: 'Sure. Ask me anything about my work.' };
+      if (!YES.test(text)) return null;
+      if (past.jobAd) return { text: (await answer(past.jobAd.text)).text };
+      return { text: `Paste the ad for the ${pastRole} role and I'll show how my skills match it.` };
+    }
+
+    // "I'm a recruiter at Acme" on its own gets a reply that asks for the ad
+    function introReply(text, kind) {
+      if (kind === 'job' || kind === 'fixed' || !window.AIMemory || /\?/.test(text) || text.split(/\s+/).length > 20) return null;
+      const intro = AIMemory.introFrom(text);
+      if (!intro) return null;
+      return { text: intro.hiringFor
+        ? `Thanks. Paste the ad for the ${intro.hiringFor} role and I'll show how my skills match it.`
+        : "Thanks. Paste the job ad and I'll show how my skills match it." };
+    }
+
     // Render now so it is always the first message, then enable the input.
     // Speech starts a moment later, and is skipped if the visitor has already asked something.
-    const greeting = AskEngine.pick(P.greeting);
-    addMessage(greeting, 'ai');
+    // The first-visit text lives in assets/persona.json, the same greeting the rule engine uses for "hi"
+    const greeting = pastRole ? `Welcome back. Last time we looked at the ${pastRole} role. Want to pick up there?`
+      : history ? 'Welcome back. Your last visit is above.'
+      : P.greeting[0];
+    const opening = addMessage(greeting, 'ai');
+    if (memory) {
+      const note = document.createElement('p');
+      note.className = 'msg-note';
+      note.tabIndex = -1;
+      note.append('Remembered only in this browser. ');
+      const forget = document.createElement('button');
+      forget.type = 'button';
+      forget.className = 'msg-link';
+      forget.textContent = 'Forget me';
+      forget.addEventListener('click', () => {
+        memory.forget();
+        if (history) history.remove();
+        pickUp = false;
+        note.textContent = 'Forgotten. Nothing more from this visit will be remembered.';
+        note.focus();
+      });
+      note.appendChild(forget);
+      opening.querySelector('.msg-bubble').appendChild(note);
+    }
     chatInput.disabled = false;
     sendBtn.disabled = false;
     setTimeout(() => { if (!userHasSent) speak(greeting); }, 700);

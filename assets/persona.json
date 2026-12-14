@@ -7,9 +7,7 @@
   "linkedin": "https://www.linkedin.com/in/proteeksanyal/",
   "medium": "https://proteeksanyal.medium.com",
   "greeting": [
-    "Hi, I'm a scripted guide to Proteek's work. From here on I answer in his words, from his CV. Ask about my roles, skills or projects, and if I can't answer, email me at proteeksanyal1994@gmail.com.",
-    "Hello. I'm a scripted guide to Proteek's work, with no AI model behind it. From here on I answer in his words, from his CV. If your question isn't covered, email me at proteeksanyal1994@gmail.com.",
-    "Hi there. This is a scripted guide to Proteek's work. From here on I answer in his words, from his CV. Try asking about my roles or projects, or email me at proteeksanyal1994@gmail.com."
+    "Hi, I'm Proteek's AI. I answer from notes I've written about my own work, so ask me about a project or a skill, or paste a job ad."
   ],
   "qa": [
     {
@@ -408,7 +406,7 @@
         "are you a real"
       ],
       "response": [
-        "This chat is scripted. It matches keywords in your question to answers I wrote from my CV. There's no AI model behind it, so if your question isn't covered, email me at proteeksanyal1994@gmail.com."
+        "I search the notes I've written about my projects, skills and views, and answer with my own words. If I haven't written about something, I'll say so and you can send the question to me. Nothing you type is stored or sent anywhere unless you choose to email it."
       ]
     },
     {
