@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "builtAt": "2026-10-18T12:50:33+05:30",
+  "builtAt": "2026-12-14T11:24:49+10:00",
   "chunks": [
     {
       "id": "seq-transit-ai",
@@ -30,9 +30,9 @@
         "SEQ Transit AI",
         "The problem"
       ],
-      "text": "TransLink publishes monthly on-time performance by mode (at the time, train 93.2%, bus 89.7%, tram 95.8%), but no stop-level or trip-level delay history. The average hides which routes, times of day and stops drag the number down. That data doesn't exist publicly, so the only way to get it was to record it myself, starting as early as possible, because every day not collected is history I can't get back.",
+      "text": "TransLink publishes monthly on-time performance by mode (at the time, train 93.2%, bus 89.7%, tram 95.8%), but no stop-level or trip-level delay history. The average hides which routes, times of day and stops drag the number down. That data doesn't exist publicly, so the only way to get it was to record it myself, starting as early as possible, because every day not collected is history I can't get back. I collected the delay data myself. An archiver on EC2 polls TransLink's GTFS-Realtime feeds every 5 minutes and stores them in S3, so the SEQ Transit delay data comes from TransLink's own live feeds. That gave me 156 million rows across 46 days.",
       "kind": "kb",
-      "hash": "787249328c658b6b"
+      "hash": "4bb2215aab242e5c"
     },
     {
       "id": "seq-transit-ai-tools-and-why-i-chose-them",

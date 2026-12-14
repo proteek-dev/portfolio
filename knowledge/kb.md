@@ -41,7 +41,7 @@ The idea is a weather app for your commute. Journey planners are good at what ex
 
 ### The problem
 
-TransLink publishes monthly on-time performance by mode (at the time, train 93.2%, bus 89.7%, tram 95.8%), but no stop-level or trip-level delay history. The average hides which routes, times of day and stops drag the number down. That data doesn't exist publicly, so the only way to get it was to record it myself, starting as early as possible, because every day not collected is history I can't get back.
+TransLink publishes monthly on-time performance by mode (at the time, train 93.2%, bus 89.7%, tram 95.8%), but no stop-level or trip-level delay history. The average hides which routes, times of day and stops drag the number down. That data doesn't exist publicly, so the only way to get it was to record it myself, starting as early as possible, because every day not collected is history I can't get back. I collected the delay data myself. An archiver on EC2 polls TransLink's GTFS-Realtime feeds every 5 minutes and stores them in S3, so the SEQ Transit delay data comes from TransLink's own live feeds. That gave me 156 million rows across 46 days.
 
 ### Tools, and why I chose them
 
