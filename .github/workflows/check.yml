@@ -16,6 +16,8 @@ jobs:
           python-version: "3.12"
       - name: Generated blocks match data/profile.json
         run: python3 tools/build.py --check
+      - name: Knowledge base index and embeddings match knowledge/
+        run: python3 tools/build_kb.py --check
       - name: JSON is valid
         run: |
           python3 -m json.tool data/profile.json > /dev/null
